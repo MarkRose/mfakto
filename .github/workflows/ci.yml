@@ -177,6 +177,10 @@ jobs:
 
     - name: Install dependencies
       run: |
+        # The runner image's python.org Python has symlinks in /usr/local/bin
+        # (such as idle3.15) that stop Homebrew from linking its own Python,
+        # which PoCL depends on, so brew install fails on the Intel runners.
+        find /usr/local/bin -lname '*/Library/Frameworks/Python.framework/*' -delete
         brew install pocl
         # not necessary but useful for debugging
         brew list --versions pocl
