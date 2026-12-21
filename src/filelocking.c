@@ -535,15 +535,24 @@ void remove_stale_new_files(const char *path)
         snprintf(name, sizeof(name), "%s%s", prefix, fd.cFileName) < (int)sizeof(name))
     {
       /* Like the POSIX branch, leave symbolic links and files with other hard links alone.
-         Asking for no more than the attributes works even while a writer has the file open;
-         remove() still fails then, as the writer doesn't share it for deletion. */
-      fh = CreateFileA(name, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
-                       FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+         Asking for DELETE access fails while a writer has the file open, as it doesn't share the file for deletion. */
+      fh = CreateFileA(name, FILE_READ_ATTRIBUTES | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                       OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
       if (fh != INVALID_HANDLE_VALUE)
       {
         if (GetFileInformationByHandle(fh, &info) && info.nNumberOfLinks == 1 &&
             !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
-          remove(name);
+        {
+          /* check the age again, as the file may have been written since it was listed, and delete it through the
+             handle: the name may belong to another file by now */
+          file_t.LowPart = info.ftLastWriteTime.dwLowDateTime;
+          file_t.HighPart = info.ftLastWriteTime.dwHighDateTime;
+          if (now_t.QuadPart > file_t.QuadPart && (now_t.QuadPart - file_t.QuadPart) / 10000000ULL > STALE_NEW_FILE_SECONDS)
+          {
+            FILE_DISPOSITION_INFO disposition = { TRUE };
+            SetFileInformationByHandle(fh, FileDispositionInfo, &disposition, sizeof(disposition));
+          }
+        }
         CloseHandle(fh);
       }
     }
